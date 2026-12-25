@@ -4,36 +4,59 @@ import json
 import re
 import urllib.request
 import urllib.parse
+from datetime import datetime, timezone
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 APISH_KEY = os.environ["APISH_KEY"]
 
 SEEN_FILE = "seen.json"
+
 MIN_DISCOUNT = 70
 MIN_RATING = 4.0
-SEARCH_QUERY = "наушники"
+
+SEARCH_QUERIES = [
+    "наушники",
+    "электроника",
+    "инструменты",
+    "товары для дома",
+    "аксессуары",
+    "аксессуары для авто"
+]
 
 BLOCKED_WORDS = [
-    "сим-карта", "сим карта", "тариф",
-    "подписка", "цифровой товар",
+    "сим-карта",
+    "сим карта",
+    "тариф",
+    "подписка",
+    "цифровой товар",
     "электронный сертификат"
 ]
 
+
+def get_current_query():
+    slot = int(datetime.now(timezone.utc).timestamp() // 900)
+    return SEARCH_QUERIES[slot % len(SEARCH_QUERIES)]
+
+
 def load_seen():
     try:
-        with open(SEEN_FILE, "r", encoding="utf-8") as f:
-            return set(json.load(f))
+        with open(SEEN_FILE, "r", encoding="utf-8") as file:
+            return set(json.load(file))
     except (FileNotFoundError, json.JSONDecodeError):
         return set()
 
+
 def save_seen(seen):
-    with open(SEEN_FILE, "w", encoding="utf-8") as f:
-        json.dump(list(seen)[-1000:], f)
+    with open(SEEN_FILE, "w", encoding="utf-8") as file:
+        json.dump(sorted(seen)[-1000:], file, ensure_ascii=False)
+
 
 def get_deals():
+    query = get_current_query()
+
     params = urllib.parse.urlencode({
-        "q": SEARCH_QUERY,
+        "q": query,
         "sort": "discount",
         "page": "1",
         "is_promo": "true"
@@ -49,7 +72,10 @@ def get_deals():
     with urllib.request.urlopen(request, timeout=30) as response:
         data = json.loads(response.read().decode("utf-8"))
 
+    print(f"Категория поиска: {query}")
+
     return data.get("items", [])
+
 
 def send_message(message):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -64,6 +90,7 @@ def send_message(message):
 
     with urllib.request.urlopen(request, timeout=30) as response:
         response.read()
+
 
 def main():
     seen = load_seen()
@@ -80,7 +107,12 @@ def main():
         discount_text = str(item.get("discount", ""))
         match = re.search(r"\d+", discount_text)
 
-        if not match or int(match.group()) < MIN_DISCOUNT:
+        if not match:
+            continue
+
+        discount = int(match.group())
+
+        if discount < MIN_DISCOUNT:
             continue
 
         try:
@@ -118,11 +150,10 @@ def main():
 
     save_seen(seen)
 
-    if sent == 0:
-        print("Новых подходящих товаров нет.")
-
     print(f"Отправлено товаров: {sent}")
+
 
 if __name__ == "__main__":
     main()
+
 
