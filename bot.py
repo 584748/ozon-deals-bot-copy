@@ -2,38 +2,25 @@ import os
 import json
 import urllib.request
 import urllib.parse
-import urllib.error
 
-TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
-print("Проверка настроек:")
-print("Токен указан:", bool(TOKEN))
-print("Chat ID указан:", bool(CHAT_ID))
-print("Chat ID числовой:", CHAT_ID.lstrip("-").isdigit())
+def send_message(text):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
 
-if not TOKEN or not CHAT_ID:
-    raise RuntimeError("Не заполнен один из GitHub Secrets")
+    data = urllib.parse.urlencode({
+        "chat_id": CHAT_ID,
+        "text": text
+    }).encode()
 
-url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    request = urllib.request.Request(url, data=data)
 
-data = urllib.parse.urlencode({
-    "chat_id": CHAT_ID,
-    "text": "🚀 Ozon Deals Bot: проверка подключения!"
-}).encode()
-
-request = urllib.request.Request(url, data=data)
-
-try:
     with urllib.request.urlopen(request, timeout=20) as response:
-        result = json.loads(response.read().decode("utf-8"))
-        print("Ответ Telegram:", result)
+        return json.loads(response.read().decode())
 
-except urllib.error.HTTPError as e:
-    print("Код ошибки:", e.code)
-    print("Ответ Telegram:", e.read().decode("utf-8"))
-    raise
-
-except urllib.error.URLError as e:
-    print("Ошибка соединения:", e)
-    raise
+send_message(
+    "🔎 Ozon Deals Bot запущен!\n"
+    "Ищем скидки от 50% и товары за 1–10 ₽.\n"
+    "Все категории."
+)
