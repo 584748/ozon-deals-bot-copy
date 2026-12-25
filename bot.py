@@ -19,10 +19,19 @@ data = urllib.parse.urlencode({
 
 request = urllib.request.Request(url, data=data)
 
-with urllib.request.urlopen(request, timeout=20) as response:
-    result = json.loads(response.read())
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        result = json.loads(response.read())
 
-if not result.get("ok"):
-    raise RuntimeError("Telegram не принял сообщение")
+    if not result.get("ok"):
+        raise RuntimeError("Telegram не принял сообщение")
 
-print("Сообщение успешно отправлено!")
+    print("Сообщение успешно отправлено!")
+
+except urllib.error.HTTPError as e:
+    print("Ответ Telegram:", e.read().decode("utf-8"))
+    raise
+
+except urllib.error.URLError as e:
+    print("Ошибка соединения:", e)
+    raise
