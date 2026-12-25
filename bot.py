@@ -1,3 +1,4 @@
+
 import os
 import json
 import urllib.request
@@ -18,7 +19,7 @@ data = urllib.parse.urlencode({
 request = urllib.request.Request(url, data=data)
 
 with urllib.request.urlopen(request, timeout=20) as response:
-        result = json.loads(response.read())
+    result = json.loads(response.read())
 
 if not result.get("ok"):
     raise RuntimeError("Telegram не принял сообщение")
