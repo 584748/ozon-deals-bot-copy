@@ -1,7 +1,10 @@
 
+
+
 import os
 import json
 import re
+import time
 import urllib.request
 import urllib.parse
 
@@ -32,10 +35,12 @@ BLOCKED_WORDS = [
 ]
 
 
-def get_current_query():
-    import time
+def get_current_search():
     slot = int(time.time() // 900)
-    return SEARCH_QUERIES[slot % len(SEARCH_QUERIES)]
+    category_index = (slot // 2) % len(SEARCH_QUERIES)
+    mode = "discount" if slot % 2 == 0 else "cheap"
+
+    return SEARCH_QUERIES[category_index], mode
 
 
 def load_seen():
@@ -53,27 +58,39 @@ def save_seen(seen):
 
 
 def get_deals():
-    query = get_current_query()
+    query, mode = get_current_search()
 
-    params = urllib.parse.urlencode({
+    params = {
         "q": query,
-        "sort": "discount",
-        "page": "1",
-        "is_promo": "true"
-    })
+        "page": "1"
+    }
 
-    url = "https://api.api.sh/ozon/v1/search?" + params
+    if mode == "cheap":
+        params.update({
+            "sort": "price",
+            "price_min": MIN_PRICE,
+            "price_max": MAX_PRICE
+        })
+    else:
+        params.update({
+            "sort": "discount",
+            "is_promo": "true"
+        })
+
+    url = "https://api.api.sh/ozon/v1/search?" + urllib.parse.urlencode(params)
 
     request = urllib.request.Request(
         url,
         headers={"x-api-key": APISH_KEY}
     )
 
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=60) as response:
         data = json.loads(response.read().decode("utf-8"))
 
-    print(f"Категория поиска: {query}")
-    return data.get("items", [])
+    print(f"Категория: {query}")
+    print(f"Режим: {mode}")
+
+    return data.get("items", []), mode
 
 
 def send_message(message):
@@ -93,14 +110,13 @@ def send_message(message):
 
 def main():
     seen = load_seen()
-    items = get_deals()
+    items, mode = get_deals()
     sent = 0
 
     for item in items:
         title = item.get("title", "Товар")
-        title_lower = title.lower()
 
-        if any(word in title_lower for word in BLOCKED_WORDS):
+        if any(word in title.lower() for word in BLOCKED_WORDS):
             continue
 
         product_id = str(item.get("id", ""))
@@ -114,37 +130,35 @@ def main():
         except (ValueError, TypeError):
             continue
 
-        if price <= 0 or rating < MIN_RATING:
+        if rating < MIN_RATING:
             continue
 
         discount_text = str(item.get("discount", ""))
         match = re.search(r"\d+", discount_text)
         discount = int(match.group()) if match else 0
 
-        cheap_item = MIN_PRICE <= price <= MAX_PRICE
-        big_discount = discount >= MIN_DISCOUNT
-
-        if not cheap_item and not big_discount:
-            continue
-
-        if cheap_item:
-            mode = "🚨 ВОЗМОЖНО НИЗКАЯ ЦЕНА"
+        if mode == "cheap":
+            if not MIN_PRICE <= price <= MAX_PRICE:
+                continue
+            heading = "🚨 ТОВАР В ДИАПАЗОНЕ 1–70 ₽"
         else:
-            mode = f"🔥 СКИДКА {discount_text}"
+            if discount < MIN_DISCOUNT:
+                continue
+            heading = f"🔥 СКИДКА {discount_text}"
 
         old_price = item.get("original_price", "—")
         reviews = item.get("reviews", "—")
         link = item.get("url", "")
 
         message = (
-            f"{mode}\n\n"
+            f"{heading}\n\n"
             f"📦 {title}\n"
             f"💰 Цена: {price:g} ₽\n"
             f"🏷 Старая цена: {old_price} ₽\n"
             f"⭐ Рейтинг: {rating}\n"
             f"💬 Отзывов: {reviews}\n"
             f"🔗 {link}\n\n"
-            f"Проверь цену, комплектацию и условия заказа на Ozon."
+            f"Проверь цену и комплектацию на Ozon."
         )
 
         send_message(message)
@@ -157,6 +171,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
 
