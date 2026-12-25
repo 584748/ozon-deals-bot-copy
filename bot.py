@@ -1,7 +1,10 @@
+
+  
 import os
 import json
 import urllib.request
 import urllib.parse
+import urllib.error
 import time
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -22,6 +25,23 @@ SEARCH_QUERIES = [
 SEEN_FILE = "seen.json"
 
 
+def send_telegram(message):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+
+    data = urllib.parse.urlencode({
+        "chat_id": CHAT_ID,
+        "text": message
+    }).encode()
+
+    request = urllib.request.Request(url, data=data)
+
+    with urllib.request.urlopen(request, timeout=30) as response:
+        result = json.loads(response.read().decode())
+
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram error: {result}")
+
+
 def load_seen():
     try:
         with open(SEEN_FILE, "r", encoding="utf-8") as file:
@@ -35,25 +55,12 @@ def save_seen(seen):
         json.dump(list(seen), file, ensure_ascii=False)
 
 
-def get_current_search():
-    slot = int(time.time() // 7200)
-    category_index = (slot // 2) % len(SEARCH_QUERIES)
-    mode = "discount" if slot % 2 == 0 else "cheap"
-    return SEARCH_QUERIES[category_index], mode
-
-
-def search_products(query, mode):
+def search_products(query):
     params = {
         "query": query,
-        "page": 1
+        "page": 1,
+        "sort": "discount"
     }
-
-    if mode == "cheap":
-        params["price_min"] = 1
-        params["price_max"] = 70
-        params["sort"] = "price"
-    else:
-        params["sort"] = "discount"
 
     url = API_URL + "?" + urllib.parse.urlencode(params)
 
@@ -66,77 +73,100 @@ def search_products(query, mode):
         return json.loads(response.read().decode("utf-8"))
 
 
-def send_telegram(message):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-
-    data = urllib.parse.urlencode({
-        "chat_id": CHAT_ID,
-        "text": message
-    }).encode()
-
-    request = urllib.request.Request(url, data=data)
-
-    with urllib.request.urlopen(request, timeout=30) as response:
-        response.read()
-
-
 def main():
     seen = load_seen()
-    query, mode = get_current_search()
+    new_seen = set(seen)
+    found = 0
 
-    print(f"Поиск: {query}, режим: {mode}")
+    print("Бот запущен!")
 
-    result = search_products(query, mode)
+    send_telegram(
+        "🚀 Ozon Deals Bot запущен!\n"
+        "Начинаю поиск выгодных товаров."
+    )
 
-    products = result.get("products", [])
-
-    for product in products:
-        product_id = str(product.get("id", ""))
-
-        if not product_id or product_id in seen:
-            continue
-
-        price = product.get("price", 0)
-        discount = product.get("discount", 0)
-        rating = product.get("rating", 0)
+    for query in SEARCH_QUERIES:
+        print(f"Поиск категории: {query}")
 
         try:
-            price = float(price)
-            rating = float(rating or 0)
-        except (ValueError, TypeError):
-            continue
+            result = search_products(query)
+            products = result.get("products", [])
 
-        if mode == "cheap" and not (1 <= price <= 70):
-            continue
+            print(f"Получено товаров: {len(products)}")
 
-        if mode == "discount" and float(discount or 0) < 70:
-            continue
+            for product in products:
+                product_id = str(product.get("id", ""))
 
-        if rating < 4:
-            continue
+                if not product_id or product_id in seen:
+                    continue
 
-        title = product.get("title", "Товар")
-        product_url = product.get("url", "")
+                try:
+                    price = float(product.get("price", 0))
+                    discount = float(product.get("discount", 0))
+                    rating = float(product.get("rating") or 0)
+                except (ValueError, TypeError):
+                    continue
 
-        message = (
-            f"🔥 НАЙДЕН ТОВАР!\n\n"
-            f"{title}\n"
-            f"💰 Цена: {price} ₽\n"
-            f"📉 Скидка: {discount}%\n"
-            f"⭐ Рейтинг: {rating}\n\n"
-            f"{product_url}"
+                if discount < 70 or rating < 4:
+                    continue
+
+                if price <= 0:
+                    continue
+
+                title = product.get("title", "Товар")
+                product_url = product.get("url", "")
+
+                message = (
+                    f"🔥 НАЙДЕН ТОВАР!\n\n"
+                    f"{title}\n"
+                    f"💰 Цена: {price} ₽\n"
+                    f"📉 Скидка: {discount}%\n"
+                    f"⭐ Рейтинг: {rating}\n\n"
+                    f"{product_url}"
+                )
+
+                send_telegram(message)
+
+                new_seen.add(product_id)
+                found += 1
+
+                print(f"Отправлен товар: {title}")
+
+                time.sleep(1)
+
+        except Exception as error:
+            print(f"Ошибка категории {query}: {error}")
+
+    save_seen(new_seen)
+
+    if found == 0:
+        send_telegram(
+            "🔎 Поиск завершён.\n"
+            "Новых подходящих товаров пока нет."
         )
 
-        send_telegram(message)
-        seen.add(product_id)
+    else:
+        send_telegram(
+            f"✅ Поиск завершён!\n"
+            f"Найдено новых товаров: {found}"
+        )
 
-    save_seen(seen)
-    print("Поиск завершён")
+    print(f"Поиск завершён. Новых товаров: {found}")
 
 
 if __name__ == "__main__":
-    main()
-  
+    try:
+        main()
+    except Exception as error:
+        print(f"КРИТИЧЕСКАЯ ОШИБКА: {error}")
+
+        try:
+            send_telegram(f"❌ Ошибка бота:\n{error}")
+        except Exception:
+            pass
+
+        raise
+
 
 
 
