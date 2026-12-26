@@ -21,14 +21,13 @@ SEARCH_QUERIES = [
     "аксессуары для авто"
 ]
 
-# Настройки поиска
 MIN_PRICE_DROP = 1
 MAX_PRICE_DROP = 50
-
 MIN_DISCOUNT = 50
 MIN_RATING = 4.0
 
 SEEN_FILE = "seen.json"
+PRICES_FILE = "prices.json"
 
 
 def number(value):
@@ -43,10 +42,7 @@ def number(value):
 
     match = re.search(r"-?\d+(?:\.\d+)?", value)
 
-    if not match:
-        return None
-
-    return float(match.group())
+    return float(match.group()) if match else None
 
 
 def send_telegram(message):
@@ -66,17 +62,17 @@ def send_telegram(message):
         raise RuntimeError(f"Telegram error: {result}")
 
 
-def load_seen():
+def load_json(filename):
     try:
-        with open(SEEN_FILE, "r", encoding="utf-8") as file:
-            return set(json.load(file))
+        with open(filename, "r", encoding="utf-8") as file:
+            return json.load(file)
     except (FileNotFoundError, json.JSONDecodeError):
-        return set()
+        return {}
 
 
-def save_seen(seen):
-    with open(SEEN_FILE, "w", encoding="utf-8") as file:
-        json.dump(list(seen), file, ensure_ascii=False)
+def save_json(filename, data):
+    with open(filename, "w", encoding="utf-8") as file:
+        json.dump(data, file, ensure_ascii=False, indent=2)
 
 
 def search_products(query):
@@ -98,8 +94,12 @@ def search_products(query):
 
 
 def main():
-    seen = load_seen()
-    new_seen = set(seen)
+    seen = set(load_json(SEEN_FILE) if isinstance(
+        load_json(SEEN_FILE), list
+    ) else [])
+
+    prices = load_json(PRICES_FILE)
+
     found = 0
     price_drops = 0
     big_discounts = 0
@@ -108,15 +108,13 @@ def main():
 
     send_telegram(
         "🚀 OZON PRICE HUNTER запущен!\n\n"
-        "🔍 Ищу выгодные предложения:\n"
-        "🔥 Слёты цен: 1–50 ₽\n"
-        "💥 Скидки: от 50%\n"
-        "⭐ Рейтинг: от 4.0 для больших скидок\n\n"
-        "Начинаю поиск!"
+        "🔥 Поиск товаров за 1–50 ₽\n"
+        "💥 Скидки от 50%\n"
+        "📉 Отслеживание падения цен"
     )
 
     for query in SEARCH_QUERIES:
-        print(f"Поиск категории: {query}")
+        print(f"Поиск: {query}")
 
         try:
             result = search_products(query)
@@ -127,7 +125,7 @@ def main():
             for product in products:
                 product_id = str(product.get("id", ""))
 
-                if not product_id or product_id in new_seen:
+                if not product_id:
                     continue
 
                 price = number(product.get("price"))
@@ -138,97 +136,112 @@ def main():
                 discount = number(product.get("discount"))
 
                 if discount is None:
-                    original_price = number(
+                    original = number(
                         product.get("original_price")
                     )
 
-                    if original_price and original_price > price:
+                    if original and original > price:
                         discount = (
-                            (original_price - price)
-                            / original_price * 100
+                            (original - price) / original * 100
                         )
                     else:
                         discount = 0
 
                 discount = abs(discount)
-
                 rating = number(product.get("rating")) or 0
-
-                # Проверяем два типа предложений
-                is_price_drop = (
-                    MIN_PRICE_DROP <= price <= MAX_PRICE_DROP
-                )
-
-                is_big_discount = (
-                    discount >= MIN_DISCOUNT
-                    and rating >= MIN_RATING
-                )
-
-                if not is_price_drop and not is_big_discount:
-                    continue
 
                 title = product.get("title", "Товар")
                 product_url = product.get("url", "")
 
-                if is_price_drop:
-                    category = "🔥 ВОЗМОЖНЫЙ СЛЁТ ЦЕНЫ!"
-                    price_drops += 1
-                else:
-                    category = "💥 БОЛЬШАЯ СКИДКА!"
-                    big_discounts += 1
+                previous_price = number(prices.get(product_id))
 
-                message = (
-                    f"{category}\n\n"
-                    f"📦 {title}\n\n"
-                    f"💰 Цена: {price:g} ₽\n"
-                    f"📉 Скидка: {discount:g}%\n"
-                    f"⭐ Рейтинг: {rating:g}\n\n"
-                    f"🔗 {product_url}\n\n"
-                    f"⚠️ Проверь наличие и условия покупки."
+                # Отслеживаем падение цены
+                if (
+                    previous_price is not None
+                    and previous_price - price >= 1
+                ):
+                    difference = previous_price - price
+                    percent = difference / previous_price * 100
+
+                    send_telegram(
+                        "📉 ЦЕНА СНИЗИЛАСЬ!\n\n"
+                        f"📦 {title}\n\n"
+                        f"Было: {previous_price:g} ₽\n"
+                        f"Стало: {price:g} ₽\n"
+                        f"Экономия: {difference:.2f} ₽\n"
+                        f"Снижение: {percent:.1f}%\n\n"
+                        f"🔗 {product_url}"
+                    )
+
+                    price_drops += 1
+                    time.sleep(1)
+
+                # Сохраняем текущую цену
+                prices[product_id] = price
+
+                # Новые товары за 1–50 рублей
+                is_cheap = (
+                    MIN_PRICE_DROP <= price <= MAX_PRICE_DROP
                 )
 
-                send_telegram(message)
+                # Новые товары с большой скидкой
+                is_discount = (
+                    discount >= MIN_DISCOUNT
+                    and rating >= MIN_RATING
+                )
 
-                new_seen.add(product_id)
-                found += 1
+                if product_id not in seen and (is_cheap or is_discount):
 
-                print(f"Отправлен товар: {title}")
+                    if is_cheap:
+                        category = "🔥 ВОЗМОЖНЫЙ СЛЁТ ЦЕНЫ!"
+                    else:
+                        category = "💥 БОЛЬШАЯ СКИДКА!"
 
-                time.sleep(1)
+                    send_telegram(
+                        f"{category}\n\n"
+                        f"📦 {title}\n\n"
+                        f"💰 Цена: {price:g} ₽\n"
+                        f"📉 Скидка: {discount:g}%\n"
+                        f"⭐ Рейтинг: {rating:g}\n\n"
+                        f"🔗 {product_url}\n\n"
+                        "⚠️ Проверь наличие и условия покупки."
+                    )
+
+                    seen.add(product_id)
+                    found += 1
+
+                    if is_cheap:
+                        big_discounts += 0
+                    else:
+                        big_discounts += 1
+
+                    time.sleep(1)
 
         except Exception as error:
             print(f"Ошибка категории {query}: {error}")
 
-    save_seen(new_seen)
+    save_json(SEEN_FILE, sorted(seen))
+    save_json(PRICES_FILE, prices)
 
-    if found == 0:
-        send_telegram(
-            "🔎 Поиск завершён.\n\n"
-            "Новых подходящих товаров пока нет.\n"
-            "Продолжаю поиск при следующем запуске."
-        )
-    else:
-        send_telegram(
-            "✅ ПОИСК ЗАВЕРШЁН!\n\n"
-            f"📦 Всего найдено: {found}\n"
-            f"🔥 Слётов цен: {price_drops}\n"
-            f"💥 Больших скидок: {big_discounts}"
-        )
+    send_telegram(
+        "✅ ПОИСК ЗАВЕРШЁН!\n\n"
+        f"🆕 Новых находок: {found}\n"
+        f"📉 Снижения цен: {price_drops}\n"
+        f"💥 Новых товаров со скидкой: {big_discounts}\n"
+        f"📊 Цен в истории: {len(prices)}"
+    )
 
-    print(f"Всего найдено: {found}")
+    print("Поиск завершён!")
 
 
 if __name__ == "__main__":
     try:
         main()
-
     except Exception as error:
         print(f"КРИТИЧЕСКАЯ ОШИБКА: {error}")
 
         try:
-            send_telegram(
-                f"❌ Ошибка Ozon Price Hunter:\n{error}"
-            )
+            send_telegram(f"❌ Ошибка бота:\n{error}")
         except Exception:
             pass
 
