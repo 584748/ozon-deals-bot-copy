@@ -99,7 +99,6 @@ def send_telegram(message):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             result = json.loads(response.read().decode("utf-8"))
-            print("Telegram:", result.get("ok"))
             return result.get("ok", False)
 
     except Exception as error:
@@ -113,6 +112,7 @@ def main():
     prices = load_prices()
     updated_prices = dict(prices)
 
+    processed = set()
     new_products = 0
     price_drops = 0
 
@@ -136,6 +136,12 @@ def main():
             if not product_id or price <= 0:
                 continue
 
+            # Не обрабатываем один товар дважды за запуск
+            if product_id in processed:
+                continue
+
+            processed.add(product_id)
+
             if not MIN_PRICE <= price <= MAX_PRICE:
                 continue
 
@@ -145,7 +151,7 @@ def main():
             if rating < MIN_RATING:
                 continue
 
-            old_price = number(prices.get(product_id))
+            old_price = number(updated_prices.get(product_id))
 
             if old_price == 0:
                 message = (
@@ -159,6 +165,7 @@ def main():
 
                 if send_telegram(message):
                     new_products += 1
+                    updated_prices[product_id] = price
 
             elif price < old_price:
                 difference = old_price - price
@@ -169,22 +176,25 @@ def main():
                     f"📦 {title}\n"
                     f"❌ Было: {old_price:g} ₽\n"
                     f"✅ Стало: {price:g} ₽\n"
-                    f"💸 Экономия: {difference:g} ₽ ({percent:.1f}%)\n"
+                    f"💸 Экономия: {difference:g} ₽ "
+                    f"({percent:.1f}%)\n"
                     f"⭐ Рейтинг: {rating:g}\n\n"
                     f"🔗 {product_url}"
                 )
 
                 if send_telegram(message):
                     price_drops += 1
+                    updated_prices[product_id] = price
 
-            updated_prices[product_id] = price
+            else:
+                updated_prices[product_id] = price
 
     save_prices(updated_prices)
 
     print("\nПоиск завершён!")
     print(f"Новых товаров: {new_products}")
     print(f"Снижений цены: {price_drops}")
-    print(f"Всего товаров в истории: {len(updated_prices)}")
+    print(f"Товаров в истории: {len(updated_prices)}")
 
 
 if __name__ == "__main__":
