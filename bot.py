@@ -3,7 +3,6 @@ import os
 import json
 import urllib.request
 import urllib.parse
-import urllib.error
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
@@ -25,20 +24,20 @@ MAX_PRICE = 1000
 MIN_DISCOUNT = 50
 MIN_RATING = 4.0
 
-SEEN_FILE = "seen.json"
+PRICES_FILE = "prices.json"
 
 
-def load_seen():
+def load_prices():
     try:
-        with open(SEEN_FILE, "r", encoding="utf-8") as file:
-            return set(json.load(file))
+        with open(PRICES_FILE, "r", encoding="utf-8") as file:
+            return json.load(file)
     except (FileNotFoundError, json.JSONDecodeError):
-        return set()
+        return {}
 
 
-def save_seen(seen):
-    with open(SEEN_FILE, "w", encoding="utf-8") as file:
-        json.dump(list(seen), file, ensure_ascii=False, indent=2)
+def save_prices(prices):
+    with open(PRICES_FILE, "w", encoding="utf-8") as file:
+        json.dump(prices, file, ensure_ascii=False, indent=2)
 
 
 def number(value):
@@ -59,6 +58,7 @@ def number(value):
 
 def search_products(query):
     params = urllib.parse.urlencode({"query": query})
+
     request = urllib.request.Request(
         f"{API_URL}?{params}",
         headers={
@@ -100,16 +100,21 @@ def send_telegram(message):
         with urllib.request.urlopen(request, timeout=30) as response:
             result = json.loads(response.read().decode("utf-8"))
             print("Telegram:", result.get("ok"))
+            return result.get("ok", False)
+
     except Exception as error:
         print("Ошибка Telegram:", error)
+        return False
 
 
 def main():
     print("OZON PRICE HUNTER запущен!")
 
-    seen = load_seen()
-    new_seen = set(seen)
-    found = 0
+    prices = load_prices()
+    updated_prices = dict(prices)
+
+    new_products = 0
+    price_drops = 0
 
     for query in SEARCH_QUERIES:
         print(f"\nПоиск: {query}")
@@ -140,26 +145,46 @@ def main():
             if rating < MIN_RATING:
                 continue
 
-            if product_id in seen:
-                continue
+            old_price = number(prices.get(product_id))
 
-            message = (
-                f"🔥 НАЙДЕНА СКИДКА НА OZON!\n\n"
-                f"📦 {title}\n"
-                f"💰 Цена: {price:g} ₽\n"
-                f"📉 Скидка: {discount:g}%\n"
-                f"⭐ Рейтинг: {rating:g}\n\n"
-                f"🔗 {product_url}"
-            )
+            if old_price == 0:
+                message = (
+                    f"🔥 НОВАЯ НАХОДКА OZON!\n\n"
+                    f"📦 {title}\n"
+                    f"💰 Цена: {price:g} ₽\n"
+                    f"📉 Скидка: {discount:g}%\n"
+                    f"⭐ Рейтинг: {rating:g}\n\n"
+                    f"🔗 {product_url}"
+                )
 
-            send_telegram(message)
-            new_seen.add(product_id)
-            found += 1
+                if send_telegram(message):
+                    new_products += 1
 
-    save_seen(new_seen)
+            elif price < old_price:
+                difference = old_price - price
+                percent = difference / old_price * 100
+
+                message = (
+                    f"📉 ЦЕНА СТАЛА НИЖЕ!\n\n"
+                    f"📦 {title}\n"
+                    f"❌ Было: {old_price:g} ₽\n"
+                    f"✅ Стало: {price:g} ₽\n"
+                    f"💸 Экономия: {difference:g} ₽ ({percent:.1f}%)\n"
+                    f"⭐ Рейтинг: {rating:g}\n\n"
+                    f"🔗 {product_url}"
+                )
+
+                if send_telegram(message):
+                    price_drops += 1
+
+            updated_prices[product_id] = price
+
+    save_prices(updated_prices)
 
     print("\nПоиск завершён!")
-    print(f"Новых товаров отправлено: {found}")
+    print(f"Новых товаров: {new_products}")
+    print(f"Снижений цены: {price_drops}")
+    print(f"Всего товаров в истории: {len(updated_prices)}")
 
 
 if __name__ == "__main__":
