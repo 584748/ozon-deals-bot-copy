@@ -39,10 +39,8 @@ jobs:
         run: |
           git config user.name "Ozon Price Hunter"
           git config user.email "bot@users.noreply.github.com"
-          git add seen.json
+          git add seen.json prices.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update seen products"
+            git commit -m "Update product history"
             git push
           fi
-
-
