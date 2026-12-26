@@ -54,5 +54,15 @@ jobs:
 
           git commit -m "Update price history"
 
-          git pull --rebase origin main
-          git push
+          git fetch origin main
+          git reset --soft origin/main
+
+          git add prices.json seen.json
+
+          if git diff --cached --quiet; then
+            echo "История уже актуальна."
+            exit 0
+          fi
+
+          git commit -m "Update price history"
+          git push origin HEAD:main
