@@ -1,5 +1,3 @@
-
-
 import os
 import json
 import asyncio
@@ -27,6 +25,8 @@ SEARCH_QUERIES = [
     "инструменты",
     "бытовая техника",
     "аксессуары",
+    "товары для дома",
+    "аксессуары для авто",
 ]
 
 
@@ -41,13 +41,17 @@ def send_telegram(message):
     request = urllib.request.Request(url, data=data)
 
     with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8")
+        result = response.read().decode("utf-8")
+        print("Ответ Telegram:", result)
+        return result
 
 
 def load_prices():
     if DATABASE.exists():
         try:
-            return json.loads(DATABASE.read_text(encoding="utf-8"))
+            return json.loads(
+                DATABASE.read_text(encoding="utf-8")
+            )
         except (json.JSONDecodeError, OSError):
             return {}
 
@@ -61,7 +65,7 @@ def save_prices(prices):
     )
 
 
-def check_product(product, prices):
+def check_product(product, prices, marketplace):
     current = getattr(product, "price", None)
     original = getattr(product, "old_price", None)
 
@@ -78,8 +82,12 @@ def check_product(product, prices):
         return
 
     url = str(getattr(product, "url", "") or "")
-    title = str(getattr(product, "title", "") or "Без названия")
-    marketplace = str(getattr(product, "marketplace", "") or "")
+    title = str(
+        getattr(product, "title", "") or "Без названия"
+    )
+
+    if not url:
+        return
 
     key = f"{marketplace}:{url}"
     previous = prices.get(key)
@@ -106,6 +114,7 @@ def check_product(product, prices):
                 f"💰 Сейчас: {current:.0f} ₽\n"
                 f"💸 Было: {original:.0f} ₽\n"
                 f"📉 Скидка: {discount:.0f}%\n"
+                f"📊 Снижение цены: {price_drop:.0f}%\n"
                 f"🔗 {url}"
             )
 
@@ -128,13 +137,15 @@ async def search_marketplace(adapter, marketplace, query, prices):
             strategy="auto",
         )
 
-        print("Получено товаров:", len(products))
+        print(
+            f"{marketplace}: получено товаров: {len(products)}"
+        )
 
         for warning in warnings:
             print("Предупреждение:", warning)
 
         for product in products:
-            check_product(product, prices)
+            check_product(product, prices, marketplace)
 
     except Exception as exc:
         print(
@@ -147,6 +158,14 @@ async def search_marketplace(adapter, marketplace, query, prices):
 
 async def main():
     print("SECRET LUGGAGE DEAL HUNTER запущен!")
+
+    try:
+        send_telegram(
+            "✅ SECRET LUGGAGE DEAL HUNTER запущен!\n"
+            "Бот работает и проверяет маркетплейсы."
+        )
+    except Exception as exc:
+        print("Не удалось отправить тестовое сообщение:", exc)
 
     prices = load_prices()
     settings = get_settings()
@@ -169,12 +188,16 @@ async def main():
             )
 
     save_prices(prices)
+
     print("\nПоиск завершён!")
     print("База цен сохранена.")
 
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+
 
 
 
