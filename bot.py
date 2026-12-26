@@ -1,6 +1,5 @@
 import os
 import json
-import re
 import asyncio
 import urllib.request
 import urllib.parse
@@ -32,25 +31,19 @@ SEARCH_QUERIES = [
 ]
 
 
-MARKETPLACES = {
-"ozon": "Ozon",
-"wildberries": "Wildberries",
-"yandex_market": "Яндекс Маркет",
-}
-
-
 def send_telegram(message):
 url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-data = urllib.parse.urlencode({
-"chat_id": CHAT_ID,
-"text": message,
-}).encode()
 
+
+data = urllib.parse.urlencode({
+    "chat_id": CHAT_ID,
+    "text": message,
+}).encode("utf-8")
 
 request = urllib.request.Request(url, data=data)
 
 with urllib.request.urlopen(request, timeout=30) as response:
-    return response.read().decode()
+    return response.read().decode("utf-8")
 
 
 
@@ -60,7 +53,10 @@ try:
 return json.loads(DATABASE.read_text(encoding="utf-8"))
 except (json.JSONDecodeError, OSError):
 return {}
+
+
 return {}
+
 
 
 def save_prices(prices):
@@ -91,12 +87,13 @@ url = str(getattr(product, "url", "") or "")
 title = str(getattr(product, "title", "") or "Без названия")
 marketplace = str(getattr(product, "marketplace", "") or "")
 
-match = re.search(r"/(\d+)(?:/|$)", url)
-item_id = match.group(1) if match else url
-key = f"{marketplace}:{item_id}"
+key = f"{marketplace}:{url}"
 
 previous = prices.get(key)
-discount = (1 - current / original) * 100 if original > current else 0
+
+discount = 0
+if original > current:
+    discount = (1 - current / original) * 100
 
 price_drop = 0
 if previous is not None:
@@ -111,7 +108,7 @@ if discount >= MIN_DISCOUNT or price_drop >= MIN_DISCOUNT:
     if previous is None or current < previous:
         message = (
             "🔥 НАЙДЕНА ВЫГОДНАЯ ЦЕНА!\n\n"
-            f"🏪 {MARKETPLACES.get(marketplace, marketplace)}\n"
+            f"🏪 {marketplace}\n"
             f"📦 {title}\n"
             f"💰 Сейчас: {current:.0f} ₽\n"
             f"💸 Было: {original:.0f} ₽\n"
@@ -130,7 +127,7 @@ prices[key] = current
 
 
 async def search_marketplace(adapter, marketplace, query, prices):
-print(f"\nПоиск {marketplace}: {query}")
+print(f"Поиск {marketplace}: {query}")
 
 
 try:
@@ -140,16 +137,21 @@ try:
         strategy="auto",
     )
 
+    print("Получено товаров:", len(products))
+
     for warning in warnings:
         print("Предупреждение:", warning)
-
-    print("Получено товаров:", len(products))
 
     for product in products:
         check_product(product, prices)
 
 except Exception as exc:
-    print("Ошибка поиска:", marketplace, type(exc).__name__, exc)
+    print(
+        "Ошибка поиска:",
+        marketplace,
+        type(exc).__name__,
+        str(exc),
+    )
 
 
 
@@ -161,24 +163,32 @@ prices = load_prices()
 settings = get_settings()
 
 adapters = {
-    "ozon": OzonAdapter(settings),
-    "wildberries": WildberriesAdapter(settings),
-    "yandex_market": YandexMarketAdapter(settings),
+    "Ozon": OzonAdapter(settings),
+    "Wildberries": WildberriesAdapter(settings),
+    "Yandex Market": YandexMarketAdapter(settings),
 }
 
 for marketplace, adapter in adapters.items():
-    print(f"\n========== {MARKETPLACES[marketplace]} ==========")
+    print(f"\n========== {marketplace} ==========")
 
     for query in SEARCH_QUERIES:
-        await search_marketplace(adapter, marketplace, query, prices)
+        await search_marketplace(
+            adapter,
+            marketplace,
+            query,
+            prices,
+        )
 
 save_prices(prices)
-print("\nПоиск завершён! База цен сохранена.")
+print("\nПоиск завершён!")
+print("База цен сохранена.")
 
 
 
 if name == "main":
 asyncio.run(main())
+
+
 
 
 
