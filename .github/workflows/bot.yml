@@ -1,5 +1,5 @@
 
-name: Ozon Price Hunter
+name: Secret Luggage Deal Hunter
 
 on:
   schedule:
@@ -8,10 +8,6 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: ozon-price-hunter
-  cancel-in-progress: false
 
 jobs:
   run-bot:
@@ -24,21 +20,18 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Run Ozon Price Hunter
+      - name: Run Deal Hunter
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APISH_KEY: ${{ secrets.APISH_KEY }}
         run: python bot.py
 
-      - name: Save product history
+      - name: Save price history
         run: |
-          git config user.name "Ozon Price Hunter"
-          git config user.email "bot@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Update product history"
-            git push
-          fi
+          git config user.name "Deal Hunter"
+          git config user.email "bot@github.com"
+          git add prices.json
+          git diff --cached --quiet || git commit -m "Update price history"
+          git push
