@@ -30,6 +30,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MARKETPLACES_WEB_BACKEND: auto
         run: python bot.py
 
       - name: Save price history
@@ -39,6 +40,5 @@ jobs:
           git add prices.json
           git diff --cached --quiet || git commit -m "Update price history"
           git push
-
 
 
